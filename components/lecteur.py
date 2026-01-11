@@ -3,8 +3,7 @@ Composant Lecteur Vidéo
 Lecteur avec timeline, contrôles et affichage des métadonnées
 Utilise OpenCV dans un QThread pour l'affichage vidéo avec overlay personnalisé
 """
-from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QStackedLayout,
-                             QPushButton, QSlider, QFrame)
+from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QStackedLayout,QPushButton, QSlider, QFrame)
 from PyQt6.QtCore import Qt, pyqtSignal, QRect, QSize, QPoint, QThread
 from PyQt6.QtGui import QColor, QPalette, QPainter, QPen, QPixmap, QIcon, QBrush, QCursor, QImage
 from pathlib import Path
@@ -126,9 +125,14 @@ class VideoThread(QThread):
                 if frames_to_advance >= 1:
                     if self.speed > 2.0 : 
                         frames_to_skip = frames_to_advance - 1
+                start_time = time.time()
+                
+                # Gestion simplifiée de l'avance rapide
+                if self.speed > 2.0:
+                    frames_to_skip = int(self.speed) - 1
+                    if frames_to_skip > 0:
                         for _ in range(frames_to_skip):
-                            ret = self.cap.grab()
-                            if not ret:
+                            if not self.cap.grab():
                                 break
                             self.current_frame += 1
 
@@ -138,9 +142,13 @@ class VideoThread(QThread):
                     self.current_frame += 1
                     position_ms = int((self.current_frame / self.fps) * 1000)
                     self.position_changed.emit(position_ms)
+                    # Correction de la vitesse : soustraire le temps de traitement
+                    process_time = time.time() - start_time
+                    target_delay = (1.0 / self.fps) / self.speed
                     
-                    delay = int((1000 / self.fps) / self.speed)
-                    self.msleep(delay)
+                    wait_time = target_delay - process_time
+                    if wait_time > 0:
+                        self.msleep(int(wait_time * 1000))
                 else:
                     # Si la lecture en boucle est activée, on revient au début
                     if self.loop:
@@ -185,12 +193,12 @@ class CustomVideoWidget(QLabel):
             self.update()
             return
             
-        if 'time' in metadata_dict: self.metadata_lines.append(f"⏰ Time : {metadata_dict['time']}")
-        if 'temp' in metadata_dict: self.metadata_lines.append(f"🌡️ Temp : {metadata_dict['temp']}")
+        if 'time' in metadata_dict: self.metadata_lines.append(f"Time : {metadata_dict['time']}")
+        if 'temp' in metadata_dict: self.metadata_lines.append(f"Temp : {metadata_dict['temp']}")
         # if 'salinity' in metadata_dict: self.metadata_lines.append(f"💧 Salinity : {metadata_dict['salinity']}") # Exemple
         # if 'depth' in metadata_dict: self.metadata_lines.append(f"📏 Depth : {metadata_dict['depth']}") # Exemple
-        if 'pression' in metadata_dict: self.metadata_lines.append(f"⚖️ Pression : {metadata_dict['pression']}")
-        if 'lux' in metadata_dict: self.metadata_lines.append(f"💡 Lux : {metadata_dict['lux']}")
+        if 'pression' in metadata_dict: self.metadata_lines.append(f"Pression : {metadata_dict['pression']}")
+        if 'lux' in metadata_dict: self.metadata_lines.append(f"Lux : {metadata_dict['lux']}")
         
         self.update() # Demande un redessinage
 
@@ -207,10 +215,7 @@ class CustomVideoWidget(QLabel):
         
         # Utiliser QPainter pour une conversion de haute qualité de QImage vers QPixmap
         # afin d'éviter la pixellisation potentielle de fromImage().
-        pixmap = QPixmap(q_image.size())
-        painter = QPainter(pixmap)
-        painter.drawImage(0, 0, q_image)
-        painter.end()
+        pixmap = QPixmap.fromImage(q_image)
         self.current_pixmap = pixmap
         self.update()
 
@@ -221,12 +226,20 @@ class CustomVideoWidget(QLabel):
             return
 
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+
+        pixmap_size = self.current_pixmap.size()
+        widget_size = self.size()
         
         # On ne redimensionne que si l'image est plus grande que le lecteur
         # pour éviter de la pixelliser en l'agrandissant.
         if self.current_pixmap.width() > self.width() or self.current_pixmap.height() > self.height():
             # Utiliser SmoothTransformation pour une meilleure qualité de réduction
-            pixmap_to_draw = self.current_pixmap.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            pixmap_to_draw = self.current_pixmap.scaled(
+            widget_size, 
+            Qt.AspectRatioMode.KeepAspectRatio, 
+            Qt.TransformationMode.SmoothTransformation
+            )
         else:
             # Si l'image est plus petite, on l'affiche en qualité native (taille originale)
             pixmap_to_draw = self.current_pixmap
@@ -296,7 +309,7 @@ class CustomVideoWidget(QLabel):
         if self.is_cropping and event.button() == Qt.MouseButton.LeftButton:
             self.crop_start_point = event.pos()
             self.crop_end_point = self.crop_start_point
-            print(f"🖱️ Début sélection: {self.crop_start_point}")
+            print(f"Début sélection: {self.crop_start_point}")
             self.update()
         else:
             super().mousePressEvent(event)
@@ -313,7 +326,7 @@ class CustomVideoWidget(QLabel):
         """Termine la sélection de zone de capture."""
         if self.is_cropping and event.button() == Qt.MouseButton.LeftButton:
             crop_rect = QRect(self.crop_start_point, self.crop_end_point).normalized()
-            print(f"🖱️ Fin sélection: {crop_rect}")
+            print(f"Fin sélection: {crop_rect}")
             
             self.is_cropping = False
             self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -323,7 +336,7 @@ class CustomVideoWidget(QLabel):
             if crop_rect.width() > 5 and crop_rect.height() > 5:
                 self.crop_area_selected.emit(crop_rect)
             else:
-                print("⚠️ Sélection trop petite, ignorée")
+                print("Sélection trop petite, ignorée")
         else:
             super().mouseReleaseEvent(event)
 
@@ -521,6 +534,8 @@ class VideoControls(QWidget):
         self.play_icon_path = self.icons_path / "start.png"
         self.pause_icon_path = self.icons_path / "Pause.png"
         self.speed_icon_path = self.icons_path / "vitesse.png"
+        self.next_icon_path = self.icons_path / "bouton-suivant.png"
+        self.previous_icon_path = self.icons_path / "precedent.png"
         
         self.init_ui()
         
@@ -549,8 +564,8 @@ class VideoControls(QWidget):
         """
         
         # Bouton Vidéo précédente
-        self.btn_previous = QPushButton("⏮️")
-        self.btn_previous.setFixedSize(45, 45)
+        self.btn_previous = QPushButton(QIcon(str(self.previous_icon_path)), "")
+        self.btn_previous.setFixedSize(25, 25)
         self.btn_previous.setStyleSheet(button_style)
         self.btn_previous.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_previous.setToolTip("Vidéo précédente")
@@ -559,7 +574,7 @@ class VideoControls(QWidget):
         
         # Bouton Reculer
         self.btn_rewind = QPushButton("-10s")
-        self.btn_rewind.setFixedSize(45, 45)
+        self.btn_rewind.setFixedSize(45, 25)
         self.btn_rewind.setStyleSheet(button_style)
         self.btn_rewind.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_rewind.setToolTip("Reculer de 10 secondes")
@@ -568,7 +583,7 @@ class VideoControls(QWidget):
         
         # Bouton Play/Pause avec icône personnalisée
         self.play_pause_btn = QPushButton()
-        self.play_pause_btn.setFixedSize(45, 45)  # Réduit de 55 à 45
+        self.play_pause_btn.setFixedSize(25, 25)  # Réduit de 55 à 45
         self.play_pause_btn.setStyleSheet(button_style)
         self.play_pause_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.play_pause_btn.setToolTip("Lecture / Pause")
@@ -578,7 +593,7 @@ class VideoControls(QWidget):
         
         # Bouton Avancer
         self.btn_forward = QPushButton("+10s")
-        self.btn_forward.setFixedSize(45, 45)
+        self.btn_forward.setFixedSize(45, 25)
         self.btn_forward.setStyleSheet(button_style)
         self.btn_forward.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_forward.setToolTip("Avancer de 10 secondes")
@@ -586,8 +601,8 @@ class VideoControls(QWidget):
         layout.addWidget(self.btn_forward)
         
         # Bouton Vidéo suivante
-        self.btn_next = QPushButton("⏭️")
-        self.btn_next.setFixedSize(45, 45)
+        self.btn_next = QPushButton(QIcon(str(self.next_icon_path)), "")
+        self.btn_next.setFixedSize(25, 25)
         self.btn_next.setStyleSheet(button_style)
         self.btn_next.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_next.setToolTip("Vidéo suivante")
@@ -598,7 +613,7 @@ class VideoControls(QWidget):
         
         # Bouton de vitesse avec icône personnalisée
         self.btn_speed = QPushButton(f"{self.current_speed}x")
-        self.btn_speed.setFixedSize(70, 45)
+        self.btn_speed.setFixedSize(70, 25)
         self.btn_speed.setStyleSheet(button_style)
         self.btn_speed.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_speed.setToolTip("Changer la vitesse de lecture")
@@ -616,7 +631,7 @@ class VideoControls(QWidget):
         
         # Bouton détacher
         self.btn_detach = QPushButton("🪟")
-        self.btn_detach.setFixedSize(45, 45)
+        self.btn_detach.setFixedSize(25, 25)
         self.btn_detach.setStyleSheet(button_style)
         self.btn_detach.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_detach.setToolTip("Détacher dans une nouvelle fenêtre")
@@ -625,7 +640,7 @@ class VideoControls(QWidget):
 
         # Bouton afficher/cacher métadonnées
         self.btn_toggle_metadata = QPushButton("ℹ️")
-        self.btn_toggle_metadata.setFixedSize(45, 45)
+        self.btn_toggle_metadata.setFixedSize(25, 25)
         self.btn_toggle_metadata.setStyleSheet(button_style)
         self.btn_toggle_metadata.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle_metadata.setToolTip("Afficher / Cacher les métadonnées")
@@ -636,7 +651,7 @@ class VideoControls(QWidget):
 
         # Bouton plein écran
         self.btn_fullscreen = QPushButton("⛶")
-        self.btn_fullscreen.setFixedSize(45, 45)
+        self.btn_fullscreen.setFixedSize(25, 25)
         self.btn_fullscreen.setStyleSheet(button_style)
         self.btn_fullscreen.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_fullscreen.setToolTip("Plein écran (F ou Échap pour quitter)")
@@ -680,7 +695,7 @@ class VideoControls(QWidget):
         
         self.btn_speed.setText(f"{self.current_speed}x")
         self.speed_changed.emit(self.current_speed)
-        print(f"⚡ Vitesse changée : {self.current_speed}x")
+        print(f"Vitesse changée : {self.current_speed}x")
     
     def update_play_pause_button(self, is_playing):
         """Met à jour l'état du bouton play/pause."""
@@ -779,7 +794,7 @@ class VideoPlayer(QWidget):
 
             self.histogram_data_ready.emit(r_hist, g_hist, b_hist, density_hist)
         except Exception as e:
-            print(f"❌ Erreur calcul histogramme: {e}")
+            print(f"Erreur calcul histogramme: {e}")
 
     def closeEvent(self, event):
         """S'assure que le thread est bien arrêté à la fermeture."""
@@ -796,7 +811,7 @@ class VideoPlayer(QWidget):
                 try:
                     processed_frame = filter_func(processed_frame, **kwargs)
                 except Exception as e:
-                    print(f"❌ Erreur en appliquant le filtre '{name}': {e}")
+                    print(f"Erreur en appliquant le filtre '{name}': {e}")
         
         # Calculer et émettre les données de l'histogramme de l'image traitée
         self._calculate_and_emit_histogram(processed_frame)
@@ -930,7 +945,7 @@ class VideoPlayer(QWidget):
         if self.video_widget.is_cropping and event.key() == Qt.Key.Key_Escape:
             self.video_widget.is_cropping = False
             self.on_cropping_finished_by_child()
-            print("🖱️ Sélection de zone annulée.")
+            print("Sélection de zone annulée.")
             self.video_widget.update()
         # Échapper du plein écran
         elif self.is_fullscreen and event.key() == Qt.Key.Key_Escape:
@@ -957,12 +972,12 @@ class VideoPlayer(QWidget):
 
     def on_cropping_finished_by_child(self):
         """Slot appelé par le widget enfant quand la capture (réussie ou non) est terminée."""
-        print("🛑 Fin du mode capture (signal enfant)")
+        print("Fin du mode capture (signal enfant)")
         # Reprendre la lecture si elle était en cours avant la capture
         if hasattr(self, '_was_playing_before_crop') and self._was_playing_before_crop:
             if hasattr(self.video_thread, 'is_paused') and self.video_thread.is_paused:
                 self.video_thread.play()
-                print("▶️ Reprise de la lecture")
+                print("Reprise de la lecture")
         self._was_playing_before_crop = False
 
     def on_timeline_released(self):
@@ -972,32 +987,32 @@ class VideoPlayer(QWidget):
 
     def start_cropping(self):
         """Passe le lecteur en mode sélection."""
-        print("🎯 Démarrage du mode capture")
+        print("Démarrage du mode capture")
         self._capture_in_progress = False
         # Mémoriser l'état et mettre en pause
         self._was_playing_before_crop = not self.video_thread.is_paused
         if self._was_playing_before_crop:
             self.video_thread.pause()
-            print("⏸️ Vidéo mise en pause pour la capture")
+            print("Vidéo mise en pause pour la capture")
         self.video_widget.start_cropping_mode()
-        print("✅ Mode capture activé - dessinez un rectangle sur la vidéo")
+        print("Mode capture activé - dessinez un rectangle sur la vidéo")
 
     def grab_frame(self, crop_rect: QRect = None) -> None:
         """Capture la frame actuelle avec OpenCV."""
-        print(f"📸 Capture frame OpenCV: zone={crop_rect}")
+        print(f"Capture frame OpenCV: zone={crop_rect}")
         
         # Protection contre les captures multiples
         if hasattr(self, '_capture_in_progress') and self._capture_in_progress:
-            print("⚠️ Capture déjà en cours, annulation")
+            print("Capture déjà en cours, annulation")
             return
 
         pixmap_to_capture = self.video_widget.get_current_pixmap_for_capture()
         self._capture_in_progress = True
         
-        # CORRECTION: Utiliser la frame OpenCV stockée dans VideoPlayer (self.current_cv_frame)
+        # Utiliser la frame OpenCV stockée dans VideoPlayer (self.current_cv_frame)
         # et non une frame inexistante sur le widget d'affichage.
         if self.current_cv_frame is None:
-            print("❌ Aucune frame OpenCV disponible pour la capture.")
+            print("Aucune frame OpenCV disponible pour la capture.")
             return
         frame = self.current_cv_frame.copy()
         
@@ -1007,7 +1022,7 @@ class VideoPlayer(QWidget):
                 try:
                     frame = filter_func(frame, **kwargs)
                 except Exception as e:
-                    print(f"❌ Erreur en appliquant le filtre '{name}' lors de la capture: {e}")
+                    print(f"Erreur en appliquant le filtre '{name}' lors de la capture: {e}")
         
         if crop_rect:
             # Calculer les proportions entre le widget et la frame originale
@@ -1032,13 +1047,13 @@ class VideoPlayer(QWidget):
             
             # Extraire la zone
             if x2 > x1 and y2 > y1:
-                # CORRECTION: Forcer une copie contiguë de la mémoire après le découpage.
+                # Forcer une copie contiguë de la mémoire après le découpage.
                 # Le slicing NumPy peut retourner une "vue" non contiguë, ce qui cause une
                 # TypeError avec QImage. .copy() résout ce problème.
                 frame = frame[y1:y2, x1:x2].copy()
-                print(f"✂️ Zone extraite: ({x1},{y1}) -> ({x2},{y2})")
+                print(f"Zone extraite: ({x1},{y1}) -> ({x2},{y2})")
             else:
-                print("❌ Zone de capture invalide")
+                print("Zone de capture invalide")
                 self._capture_in_progress = False
                 return
         
@@ -1049,7 +1064,7 @@ class VideoPlayer(QWidget):
         final_pixmap = QPixmap.fromImage(q_image)
         
         self.frame_captured.emit(final_pixmap)
-        print(f"✅ Frame OpenCV capturée: {final_pixmap.size()}")
+        print(f"Frame OpenCV capturée: {final_pixmap.size()}")
         
         # Marquer la capture terminée
         self._capture_in_progress = False
@@ -1059,7 +1074,7 @@ class VideoPlayer(QWidget):
         if self.video_widget.is_cropping and event.key() == Qt.Key.Key_Escape:
             self.video_widget.is_cropping = False # Arrêter le mode capture
             self.on_cropping_finished_by_child()
-            print("🖱️ Sélection de zone annulée.")
+            print("Sélection de zone annulée.")
             self.video_widget.update()
         else:
             super().keyPressEvent(event)
@@ -1079,7 +1094,7 @@ class VideoPlayer(QWidget):
         """Appelé quand la durée est connue (en millisecondes)."""
         self.duration = duration_ms
         self.timeline.setMaximum(duration_ms)
-        print(f"⏱️ Durée OpenCV: {duration_ms}ms")
+        print(f"Durée OpenCV: {duration_ms}ms")
 
     def seek_forward(self):
         if not self._player_initialized:
@@ -1088,7 +1103,7 @@ class VideoPlayer(QWidget):
         if self.video_thread.total_frames > 0:
             new_frame = min(self.video_thread.total_frames - 1, self.video_thread.current_frame + int(10 * self.video_thread.fps))
             self.video_thread.seek(new_frame)
-            print("⏩ Avance de 10s")
+            print("Avance de 10s")
     def seek_backward(self):
         if not self._player_initialized:
             print("seek_backward: Player not initialized")
@@ -1096,7 +1111,7 @@ class VideoPlayer(QWidget):
         if self.video_thread.total_frames > 0:
             new_frame = max(0, self.video_thread.current_frame - int(10 * self.video_thread.fps))
             self.video_thread.seek(new_frame)
-        print("⏪ Recul de 10s")
+        print("Recul de 10s")
 
     def resizeEvent(self, event):
         """Redessine lors du redimensionnement."""
@@ -1111,7 +1126,7 @@ class VideoPlayer(QWidget):
         """Définit les données temporelles (issues du CSV)."""
         self.timeseries_data = data
         self.last_timeseries_index = 0
-        print(f"📈 Données temporelles reçues : {len(data)} points")
+        print(f"Données temporelles reçues : {len(data)} points")
 
     def update_timeseries_metadata(self, position_ms):
         """Met à jour les métadonnées affichées en fonction de la position temporelle."""
@@ -1145,7 +1160,7 @@ class VideoPlayer(QWidget):
         """Reçoit les métadonnées STATIQUES (du JSON) et les stocke."""
         self.static_metadata = kwargs
         # On ne met pas à jour le widget directement, update_timeseries_metadata s'en charge
-        print(f"ℹ️ Métadonnées statiques reçues: {self.static_metadata}")
+        print(f"métadonnées statiques reçues: {self.static_metadata}")
         
     def add_timeline_marker(self, position):
         """Ajoute un marqueur rouge à la timeline à la position donnée (0-100)."""
@@ -1169,12 +1184,12 @@ if __name__ == '__main__':
     
     player = VideoPlayer()
     
-    player.play_pause_clicked.connect(lambda: print("▶️/⏸️ Play/Pause"))
+    player.play_pause_clicked.connect(lambda: print(" Play/Pause"))
     player.position_changed.connect(lambda pos: print(f"Position: {pos}ms"))
-    player.controls.previous_clicked.connect(lambda: print("⏮️ Précédent"))
-    player.controls.next_clicked.connect(lambda: print("⏭️ Suivant"))
-    player.controls.speed_changed.connect(lambda s: print(f"⚡ Vitesse: {s}x"))
-    player.detach_requested.connect(lambda: print("🪟 Détachement"))
+    player.controls.previous_clicked.connect(lambda: print("Précédent"))
+    player.controls.next_clicked.connect(lambda: print("Suivant"))
+    player.controls.speed_changed.connect(lambda s: print(f" Vitesse: {s}x"))
+    player.detach_requested.connect(lambda: print("Détachement"))
     
     window.setCentralWidget(player)
     window.show()

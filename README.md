@@ -1,41 +1,98 @@
-<<<<<<< HEAD
-# KOSMOS Video De-rush
-=======
-# KOSMOS Video De-rush ![CI](https://img.shields.io/github/actions/workflow/status/<OWNER>/<REPO>/ci.yml?branch=main)
->>>>>>> 501a24d (chore: ajouter packaging, docker, CI multi-OS et tests d’intégration)
+# KOSMOS 
 
-## Visualisation rapide
+KOSMOS est une application desktop de post-production scientifique dédiée au traitement de vidéos sous-marines capturées par du matériel embarqué (KOSMOS). Développée en Python avec PyQt6, elle permet aux chercheurs, biologistes marins et aux citoyens de trier, filtrer et extraire efficacement des données depuis des heures de vidéos brutes.
 
-Le module `kosmos_processing` se trouve dans `src/`.  
-Depuis la racine du dépôt :
+## Aperçu du logiciel 
 
-```bash
-python -m kosmos_processing.visualize 250821_Kstereo/0122/0122.mp4 --frame 300
+<img width="1919" height="1137" alt="Capture d&#39;écran 2025-12-14 164431" src="https://github.com/user-attachments/assets/52f4d56e-e292-4786-8a30-9df2c53b3b61" />
+
+
+<img width="1919" height="1134" alt="Capture d&#39;écran 2025-12-14 164616" src="https://github.com/user-attachments/assets/96e9cfb7-6f7e-4457-8537-e6f01122428e" />
+
+## Architecture
+
+### Structure MVC
+- **Model** (`models/`) : Gestion des données (campagnes, vidéos, métadonnées)
+- **View** (`views/`) : Interfaces graphiques PyQt6
+- **Controller** (`controllers/`) : Logique métier et orchestration
+- **Components** (`components/`) : Composants réutilisables (lecteur, explorateur, outils)
+
+
+  <img width="1892" height="2044" alt="Architecture_kosmos_finale" src="https://github.com/user-attachments/assets/4259ab63-52bd-4ebb-8575-234f2038b895" />
+
+
+### Technologies
+- **Interface** : PyQt6
+- **Vidéo** : OpenCV (lecture, filtres)
+- **Export** : FFmpeg (encodage H.264 + AAC)
+- **Métadonnées** : JSON (statiques), CSV (temporelles)
+- **Réseau** : Paramiko (SSH/SFTP)
+
+## Fonctionnalités
+
+### Page Accueil
+- Création et ouverture de campagnes
+- Importation automatique depuis structure KOSMOS (dossiers numérotés)
+- Détection intelligente (config JSON existant ou nouvelle campagne)
+
+### Page Tri
+- Marquage vidéos (conservées/supprimées)
+- Édition métadonnées (propres/communes)
+- Enrichissement via APIs externes (météo Open-Meteo, astronomie wttr.in)
+- Propagation automatique des métadonnées communes
+
+### Page Extraction
+- **Lecteur vidéo** : OpenCV avec overlay métadonnées synchronisées
+- **Filtres temps réel** : Gamma, contraste CLAHE, netteté, débruitage, correction bleue, saturation, teinte, température
+- **Outils d'extraction** :
+  - Screenshots (complète ou zone sélectionnée)
+  - Recordings (extrait avec éditeur de plage)
+  - Shorts (format vertical 9:16, aperçu accéléré x2)
+- **Export avec filtres** : Pipeline OpenCV → FFmpeg (stdin)
+- **Détachement lecteur** : Fenêtre flottante pour second écran
+
+### Page Téléchargement
+- Transfert SSH/SFTP depuis matériel KOSMOS embarqué
+- Suppression distante après transfert
+- Workers Qt asynchrones (interface non bloquante)
+
+## Structure Données KOSMOS
+```
+Campagne/
+├── 0113/
+│   ├── 0113.mp4              # Vidéo
+│   ├── 0113.json             # Métadonnées statiques (GPS, CTD, campagne)
+│   ├── 0113.csv              # Métadonnées temporelles (HMS, TempC, Pression, Lux)
+│   └── systemEvent.csv       # Événements (START MOTEUR, START ENCODER)
+├── extraction/
+│   ├── captures/             # Screenshots PNG
+│   ├── recordings/           # Extraits MP4
+│   └── shorts/               # Shorts 9:16 MP4
+└── NomCampagne_config.json   # Configuration campagne
 ```
 
-Vous pouvez aussi lancer le script directement :
+## Installation
 
+### Prérequis
+- Python 3.10+
+- FFmpeg (accessible dans PATH)
+- VLC media player pour éviter les problèmes d'encodage 
+
+### Dépendances
 ```bash
-python src/kosmos_processing/visualize.py 250821_Kstereo/0122/0122.mp4 --frame 300
+pip install PyQt6 opencv-python numpy paramiko requests
+```
+```installer ffmpeg
+winget install ffmpeg
 ```
 
-Les fichiers `algos_correction.py` et `visualize.py` contiennent les fonctions de correction HE/DH, les outils de débruitage ainsi que la visualisation 4 panneaux (brut, déhaze, denoise, détections).
-<<<<<<< HEAD
-=======
 
-## Tests d'intégration
-
-Installer les dépendances puis lancer la suite :
-
+### Lancement
 ```bash
-python -m pip install -r requirements-dev.txt
-pytest
+python main.py
 ```
 
-Les tests couvrent la chaîne de correction d'image (déhaze + débruitage), la détection de mouvement et l'import KOSMOS (lecture JSON/CSV + calcul des seeks d'angles).  
-Une pipeline GitHub Actions (`.github/workflows/ci.yml`) exécute automatiquement ces tests sur chaque push/PR pour Python 3.9, 3.10, 3.11 et 3.12 sur Ubuntu, macOS et Windows.
-
-## Docker
+### Docker
 
 Construire l'image (Python 3.11 par défaut, changeable via `--build-arg PYTHON_VERSION=3.9` par ex.) :
 
@@ -49,36 +106,27 @@ Lancer la suite de tests en conteneur (commande par défaut) :
 docker run --rm kosmos
 ```
 
-Exécuter une commande différente, par exemple la visualisation ou l'appli :
+Exécuter l'appli :
 
 ```bash
 docker run --rm kosmos python main.py
-docker run --rm kosmos python -m kosmos_processing.visualize path/to/video.mp4 --frame 10
 ```
 
-Note : le Dockerfile installe les dépendances graphiques minimales et force `QT_QPA_PLATFORM=offscreen` / `MPLBACKEND=Agg` pour tourner sans affichage. Pour un affichage natif, montez votre serveur X/Wayland ou désactivez `QT_QPA_PLATFORM`.
+## Création d'un exécutable 
 
-CD : lors d’un `push` (branches main/master ou tag `v*`), le workflow pousse l’image sur GHCR avec le tag `latest` ou le tag git (`ghcr.io/<OWNER>/kosmos:<tag>`), et publie les artefacts `sdist/wheel` en sortie de workflow.
-
-## Installation et lancement GUI
-
-Pré-requis système :
-- Linux : `libgl1`, `libxext6`, `libxrender1`, `libxcb-cursor0`, `ffmpeg` (déjà installés dans l'image Docker).
-- macOS : XQuartz ou environnement graphique standard (les wheels PyQt6 suffisent en général).
-- Windows : rien de plus que Python 3.9+ (wheels PyQt6/Qt incluses).
-
-Installation :
+### Installer pyinstaller 
 ```bash
-python -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt  # Windows: .venv\\Scripts\\pip ...
+pip install pyinstaller
 ```
-
-Lancement de l’app GUI :
+### Créer l'exécutable 
 ```bash
-QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg python main.py    # mode headless (CI / conteneur)
-# ou avec affichage natif si un serveur graphique est disponible :
-python main.py
+python -m PyInstaller --noconsole --onedir --name "KosmosExpert" --add-data "assets;assets" --collect-all ultralytics --hidden-import="sklearn.utils._typedefs" --hidden-import="sklearn.neighbors._partition_nodes" main.py
 ```
 
-Fichiers d’exemple : `examples/sample_kosmos/0001/` contient un JSON, un CSV et un `systemEvent.csv` illustrant les formats attendus pour l’import KOSMOS.
->>>>>>> 501a24d (chore: ajouter packaging, docker, CI multi-OS et tests d’intégration)
+## Auteur 
+Projet développé dans un cadre académique par : 
+- Inès OUALDI-DJEBRIL
+- Junior BINI
+- Romain CHRISTOL
+- Divine BANON
+- Sohaib EL KARMI

@@ -3,8 +3,7 @@ Composant Correction des Images
 Contrôles pour correction couleurs, contraste, luminosité et filtres avancés
 """
 from typing import Optional 
-from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSlider, 
-                             QPushButton, QGroupBox, QGridLayout, QScrollArea)
+from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSlider, QPushButton, QGroupBox, QGridLayout, QScrollArea)
 from PyQt6.QtCore import Qt, pyqtSignal
 
 
@@ -181,6 +180,9 @@ class ImageCorrection(QWidget):
                 font-weight: bold;
                 padding: 10px;
                 border-bottom: 2px solid #ddd;
+                border-top : none;
+                border-left : none;
+                border-right : none;
                 font-family: 'Montserrat';
             }
         """)
@@ -203,7 +205,7 @@ class ImageCorrection(QWidget):
         self.brightness_slider.value_changed.connect(self.brightness_changed.emit)
         controls_layout.addWidget(self.brightness_slider)
 
-        # NOUVEAU : Groupe pour les filtres de couleur
+        # Groupe pour les filtres de couleur
         color_filters_group = QGroupBox("Filtres de couleur")
         color_filters_group.setStyleSheet("""
             QGroupBox {
@@ -278,10 +280,13 @@ class ImageCorrection(QWidget):
                 border-color: #2196F3;
             }
         """)
+
+        # Layout des boutons de filtres
         filters_layout = QVBoxLayout(self.filters_groupbox)
         filters_layout.setSpacing(6)
         filters_layout.setContentsMargins(8, 8, 8, 8)
         
+        # Boutons de filtres
         self.btn_gamma = QPushButton("Correction Gamma")
         self.btn_gamma.setCheckable(True)
         self.btn_gamma.toggled.connect(self.gamma_toggled.emit)
@@ -341,10 +346,7 @@ class ImageCorrection(QWidget):
         main_layout.addWidget(scroll_area)
         
         self.setLayout(main_layout)
-        self.setStyleSheet("""
-                background-color: black;
-                border: 2px solid white;
-        """)
+
         
     def reset_all(self):
         """Réinitialise tous les contrôles"""
